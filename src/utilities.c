@@ -134,7 +134,14 @@ int getc_or_die
 	{
 	int		ch;
 
+	// (getc_unlocked avoids taking a lock for every character;  we only
+	// ever read a file from one thread)
+
+#if ((defined __GLIBC__) || (defined __APPLE__))
+	ch = getc_unlocked (f);
+#else
 	ch = getc (f);
+#endif
 	if (ch != EOF) return ch & 0xFF;
 
 	if (ferror (f))
