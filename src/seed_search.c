@@ -291,14 +291,22 @@ static char* display_sequence_character (seq* _seq, u8 ch);
 //
 //----------
 
+// word_has_matches is true if a packed word occurs in sequence 1;  checking
+// it before calling find_table_matches saves a function call for each word
+// that doesn't.  When debugSearchPos2 is defined it is always true, so that
+// find_table_matches can report words with no hits.
+
 #ifndef debugSearchPos2
 #define debugSearchPos2_1 ;
 #define debugSearchPos2_2 ;
 #define debugSearchPos2_3 ;
 #define debugSearchPos2_4 ;
+#define word_has_matches(packed) (pt->last[packed] != 0)
 #endif // not debugSearchPos2
 
 #ifdef debugSearchPos2
+
+#define word_has_matches(packed) true
 
 #define debugSearchPos2_1                                                     \
 	if (pos2 == debugSearchPos2)                                              \
@@ -532,7 +540,8 @@ static u64 private_hit_search (void)
 			prevRawHits = seedSearchStats.rawSeedHits;
 #endif // collect_stats && maxHitsPerColumn
 			debugSearchPos2_1;
-			basesHit += find_table_matches (packed, pos2);
+			if (word_has_matches (packed))
+				basesHit += find_table_matches (packed, pos2);
 
 			// generate seed hits for all seed matches with 1 or 2 transitions
 
@@ -542,7 +551,8 @@ static u64 private_hit_search (void)
 					{
 					packedTrans = packed ^ (*f1);
 					debugSearchPos2_2;
-					basesHit += find_table_matches (packedTrans, pos2);
+					if (word_has_matches (packedTrans))
+						basesHit += find_table_matches (packedTrans, pos2);
 					}
 				}
 			else if (hitSeed->withTrans >= 2)
@@ -551,12 +561,14 @@ static u64 private_hit_search (void)
 					{
 					packedTrans = packed ^ (*f1);
 					debugSearchPos2_3;
-					basesHit += find_table_matches (packedTrans, pos2);
+					if (word_has_matches (packedTrans))
+						basesHit += find_table_matches (packedTrans, pos2);
 					for (f2=f1+1 ; *f2!=0 ; f2++)
 						{
 						packedTrans = packed ^ (*f1) ^ (*f2);
 						debugSearchPos2_4;
-						basesHit += find_table_matches (packedTrans, pos2);
+						if (word_has_matches (packedTrans))
+							basesHit += find_table_matches (packedTrans, pos2);
 						}
 					}
 				}
