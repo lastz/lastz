@@ -178,6 +178,10 @@ static u64   private_hit_search            (void);
 static u64   private_hit_search_halfweight (void);
 static u64   private_hit_search_resolve    (void);
 
+static void  prefetch_word_lookups   (u32 packed);
+static void  prefetch_word_hits      (u32 packed);
+static void  prefetch_table_position (unspos pos);
+
 static u64   find_table_matches         (u32 packed2, unspos pos2);
 static u64   find_table_matches_resolve (u32 packed2, unspos pos2,
                                          u32 unpacked2, int transAllowed);
@@ -513,6 +517,15 @@ static u64 private_hit_search (void)
 			packed = apply_seed (hitSeed, w);		// extract seed bits
 			seed_search_count_stat (wordsInSequence);
 
+			// ask for the position table entries for the next word, which
+			// we'll need once we've processed this one, and for what the hits
+			// for this word will need (see prefetch_word_lookups)
+
+			if ((q+1 < qStop) && (upperCharToBits[q[1]] >= 0))
+				prefetch_word_lookups (apply_seed (hitSeed,
+				                       (w << 2) | upperCharToBits[q[1]]));
+			prefetch_word_hits (packed);
+
 			// generate seed hits for the complete seed match
 
 #if ((defined collect_stats) && (defined maxHitsPerColumn))
@@ -778,6 +791,79 @@ static u64 private_hit_search_resolve (void)
 
 //----------
 //
+// prefetch_word_lookups, prefetch_word_hits, prefetch_table_position--
+//	Ask for things the search is about to read to be brought into the cache.
+//
+//	The position table, and the sequence it indexes, are usually much larger
+//	than the cache, and successive words land all over them, so nearly every
+//	lookup has to wait for memory.  The lookups are independent of each other,
+//	though, so if we ask for them ahead of time they can be fetched while we
+//	are busy with other work.  These routines have no effect other than on
+//	speed.
+//
+//	prefetch_word_lookups asks for the position table entries for a word (and
+//	for the same word with one transition, if the seed allows transitions).
+//	prefetch_word_hits is called once those entries have arrived, and asks for
+//	what the first hit for each of them will need.  prefetch_table_position
+//	asks for what a hit at a given table position will need:  the link to the
+//	next position with the same word, and sequence 1 where the hit ends.
+//
+//----------
+//
+// Arguments:
+//	u32		packed:	(prefetch_word_lookups, prefetch_word_hits)  The packed
+//					.. word, as for find_table_matches.
+//	unspos	pos:	(prefetch_table_position)  The position, in the table.
+//
+// Returns:
+//	(nothing)
+//
+//----------
+
+static inline void prefetch_word_lookups
+   (u32		packed)
+	{
+	u32*	f;
+
+	prefetch_for_read (&pt->last[packed]);
+
+	if (hitSeed->withTrans >= 1)
+		{
+		for (f=hitSeed->transFlips ; *f!=0 ; f++)
+			prefetch_for_read (&pt->last[packed ^ (*f)]);
+		}
+	}
+
+static inline void prefetch_word_hits
+   (u32		packed)
+	{
+	u32*	f;
+	unspos	pos;
+
+	pos = pt->last[packed];
+	if ((pos != 0) && (pos != noPreviousPos))
+		prefetch_table_position (pos);
+
+	if (hitSeed->withTrans >= 1)
+		{
+		for (f=hitSeed->transFlips ; *f!=0 ; f++)
+			{
+			pos = pt->last[packed ^ (*f)];
+			if ((pos != 0) && (pos != noPreviousPos))
+				prefetch_table_position (pos);
+			}
+		}
+	}
+
+static inline void prefetch_table_position
+   (unspos	pos)
+	{
+	prefetch_for_read (&pt->prev[pos]);
+	prefetch_for_read (seq1->v + pt->adjStart + ((unspos) pt->step) * pos);
+	}
+
+//----------
+//
 // find_table_matches, find_table_matches_resolve--
 //	Given a packed word in sequence 2, find and process all its matches in the
 //	table of sequence 1 word positions.
@@ -814,7 +900,7 @@ static u64 find_table_matches
 	u32		seedLength, len1;
 	unspos	adjStart = pt->adjStart;
 	u32		step     = pt->step;
-	unspos	pos, pos1;
+	unspos	pos, pos1, nextPos;
 	u64		basesHit = 0;
 
 	seedLength = (unsigned) hitSeed->length;
@@ -829,8 +915,16 @@ static u64 find_table_matches
 		return 0;
 		}
 
-	for (pos=pt->last[packed2] ; pos!=noPreviousPos ; pos=pt->prev[pos])
+	for (pos=pt->last[packed2] ; pos!=noPreviousPos ; pos=nextPos)
 		{
+		// find the next position now, and ask for what it will need, so that
+		// it can be fetched while we process this one (see
+		// prefetch_word_lookups);  the table isn't modified during a search
+
+		nextPos = pt->prev[pos];
+		if (nextPos != noPreviousPos)
+			prefetch_table_position (nextPos);
+
 		pos1 = adjStart + step*pos;
 
 #ifdef debugSearchPos2
