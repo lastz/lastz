@@ -2967,6 +2967,13 @@ static void lop_final_indels
 //		colStop, computed once per row.  Similarly, bestScore-yDrop is kept in
 //		yThresh, which changes only when bestScore does.
 //
+// (16)	For typical sequences, which of D and I is the better gap, and whether
+//		a newly opened gap beats an extended one, are close to coin flips.  As
+//		branches they are mispredicted often enough to dominate the cost of a
+//		cell, so they are written as conditional expressions, which compilers
+//		implement without branching.  Whether C can be improved is left as a
+//		branch;  when it can, most of the work for the cell is skipped.
+//
 //----------
 
 //=== macros for ydrop_one_sided_align ===
@@ -3446,6 +3453,8 @@ static score ydrop_one_sided_align
 	score		c, d, i;			// running scores for DP cells
 	score		cOpen, cNext, cTemp;// scratch values for cell scores
 	score		yThresh;			// bestScore - yDrop (see note (15))
+	score		cGap;				// the better of d and i
+	int			fromD;				// true => cGap is d;  false => it is i
 	activeseg*	active;				// list of segments that intersect the
 									// .. sweep row within the feasible region
 	galign*		alignList;
@@ -3718,13 +3727,18 @@ static score ydrop_one_sided_align
 			if ((active != NULL) && (dp->mask == row))
 				{ snoopAlgorithm_5;  prune;  snoopAlgorithm_5B;  continue; }
 
-			if ((d > c) || (i > c))			// === we CAN improve C ===
+			// (see note (16) regarding the conditional expressions used here)
+
+			fromD = (d >= i);
+			cGap  = (d >= i)? d : i;
+
+			if (cGap > c)					// === we CAN improve C ===
 				{
 				// nota bene: both iExtend and dExtend are set here because
 				// the value of the C and I (or C and D) are equal, so traceback
 				// may as well take a gap extend into this cell
-				if (d >= i) { c = d;  link = cFromD | iExtend | dExtend; }
-				       else { c = i;  link = cFromI | iExtend | dExtend; }
+				c    = cGap;
+				link = (fromD? cFromD : cFromI) | iExtend | dExtend;
 				snoopAlgorithm_5;
 				if (c < yThresh)
 					{ prune;  snoopAlgorithm_5B;  continue; }
@@ -3763,13 +3777,13 @@ static score ydrop_one_sided_align
 					{ boundaryScore = c;  end1 = row;  end2 = col;  endIsBoundary = true; }
 
 				cOpen = c - gapOE;
-				d -= gapE;					// set D[row+1][col]
-				if (cOpen > d) { dq->DD = cOpen;  link = cFromC; }
-				          else { dq->DD = d;      link = cFromC | dExtend; }
-
-				i -= gapE;					// 'set' I[row][col+1]
-				if (cOpen > i) i = cOpen;
-				          else link |= iExtend;
+				d -= gapE;
+				i -= gapE;
+				link   = cFromC
+				       | ((cOpen > d)? 0 : dExtend)
+				       | ((cOpen > i)? 0 : iExtend);
+				dq->DD = (cOpen > d)? cOpen : d;	// set D[row+1][col]
+				i      = (cOpen > i)? cOpen : i;	// 'set' I[row][col+1]
 				}
 
 			npCol = col;					// save as last non-pruned position
