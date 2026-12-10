@@ -2960,6 +2960,13 @@ static void lop_final_indels
 //			  yes     yes  | -R  -L  | -R+1 -L-1 |
 //			---------------+---------+-----------+
 //
+// (15)	The column loop has a single bound.  b starts at B+col+1 and both are
+//		advanced exactly once per pass (b in the loop tail or in prune, col in
+//		the loop header), so the former test (unspos)(b-B)<=N+1 is just col<N+1.
+//		RY is not changed inside the loop, so that bound and col<RY fold into
+//		colStop, computed once per row.  Similarly, bestScore-yDrop is kept in
+//		yThresh, which changes only when bestScore does.
+//
 //----------
 
 //=== macros for ydrop_one_sided_align ===
@@ -3425,6 +3432,7 @@ static score ydrop_one_sided_align
 	unspos		prevLY;				// left column limit for previous row
 	sgnpos		NN;					// truncated right side bound, current row
 	unspos		npCol;				// last non-pruned cell in current row
+	unspos		colStop;			// right bound of column loop (see note (15))
 	unspos		end1, end2;			// end of optimal alignment
 	int			endIsBoundary;		// true => report boundaryScore instead of
 									//         .. bestScore
@@ -3437,6 +3445,7 @@ static score ydrop_one_sided_align
 	u8*			b;					// scans horizontal sequence
 	score		c, d, i;			// running scores for DP cells
 	score		cOpen, cNext, cTemp;// scratch values for cell scores
+	score		yThresh;			// bestScore - yDrop (see note (15))
 	activeseg*	active;				// list of segments that intersect the
 									// .. sweep row within the feasible region
 	galign*		alignList;
@@ -3601,6 +3610,7 @@ static score ydrop_one_sided_align
 
 	end1 = end2 = 0;
 	bestScore = 0;
+	yThresh   = bestScore - yDrop;
 	boundaryScore = negInf;
 	endIsBoundary = false;
 
@@ -3677,10 +3687,12 @@ static score ydrop_one_sided_align
 		b = B + col + 1;	// (b scans horizontal sequence, one column ahead)
 		npCol = col;		// npCol records the last non-pruned position
 
+		colStop = (RY < N+1)? RY : N+1;	// (see note (15))
+
 		i = negInf;			// 'set' I[row][col]
 		c = negInf;			// propose C[row][col]
 
-		for ( ; (col<RY)&&((unspos)(b-B)<=N+1) ; col++)
+		for ( ; col<colStop ; col++)
 			{
 #ifdef snoopAlgorithm
 			if (snoop)
@@ -3714,7 +3726,7 @@ static score ydrop_one_sided_align
 				if (d >= i) { c = d;  link = cFromD | iExtend | dExtend; }
 				       else { c = i;  link = cFromI | iExtend | dExtend; }
 				snoopAlgorithm_5;
-				if (c < bestScore - yDrop)
+				if (c < yThresh)
 					{ prune;  snoopAlgorithm_5B;  continue; }
 
 #ifndef allowBackToBackGaps
@@ -3736,12 +3748,13 @@ static score ydrop_one_sided_align
 			else							// === we CANNOT improve C ===
 				{
 				snoopAlgorithm_5;
-				if (c < bestScore - yDrop)
+				if (c < yThresh)
 					{ prune;  snoopAlgorithm_5B;  continue; }
 
 				if (c >= bestScore)
 					{
-					bestScore = c;  end1 = row;  end2 = col;  endIsBoundary = false;
+					bestScore = c;  yThresh = c - yDrop;
+					end1 = row;  end2 = col;  endIsBoundary = false;
 					snoopAlgorithm_5A;
 					}
 				if ((!trimToPeak)
@@ -3798,7 +3811,7 @@ static score ydrop_one_sided_align
 			// insertions (see note (9))
 
 			snoopAlgorithm_7C;
-			while ((i >= bestScore - yDrop) && (((sgnpos)RY) <= NN))
+			while ((i >= yThresh) && (((sgnpos)RY) <= NN))
 				{
 				if (((u32)(dq - dynProg->p)) >= dynProg->len)
 					suicidef("(in ydrop_one_sided_align:%d, dq-dynProg->p==%d, dynProg->len=" unsposFmt ")",
