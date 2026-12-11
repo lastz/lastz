@@ -312,8 +312,8 @@ static char* display_sequence_character (seq* _seq, u8 ch);
 				seed_packed_to_string (hitSeed, packedTrans), pos2);
 
 #define debugSearchPos2_4                                                     \
-	if (pos2 == debugSearchPos2)
-		printf ("checking %s at seq 2 pos " unsposFmt " (two transitions)\n",
+	if (pos2 == debugSearchPos2)                                              \
+		printf ("checking %s at seq 2 pos " unsposFmt " (two transitions)\n", \
 				seed_packed_to_string (hitSeed, packedTrans), pos2);
 
 #endif // debugSearchPos2

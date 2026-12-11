@@ -1894,10 +1894,13 @@ score string_to_score
 	{
 #if (scoreType == 'I')
 	return string_to_unitized_int (s, /* byThousands */ true);
-#elif (scoreType == 'F')
-	return (float) string_to_double (s);
-#elif (scoreType == 'D')
-	return string_to_double (s);
+#else
+	double		v;
+
+	v = string_to_double (s);
+	if (!isfinite (v))
+		suicidef ("\"%s\" is not a finite number", s);
+	return (score) v;
 #endif
 	}
 

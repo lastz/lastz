@@ -3496,7 +3496,8 @@ static score ydrop_one_sided_align
 		// limit yDropTail to the distance from the length of the sequence;
 		// this can increase the amount of memory needed;  the solution here is
 		// not completely sufficient;  "truncating alignment" reports are still
-		// likely
+		// likely;  since gapE no longer limits how far the first row and the
+		// row prolongations can reach, those are also limited by yDropTail
 
 		int maxYDropTail = 500*1000;
 		if (N < (unsigned int) maxYDropTail) yDropTail = N+1;
@@ -3580,7 +3581,7 @@ static score ydrop_one_sided_align
 
 	snoopAlgorithm_2;
 
-	for (col=1 ; (col<=N)&&(cTemp>=-yDrop) ; col++)
+	for (col=1 ; (col<=N)&&(cTemp>=-yDrop)&&(col<(unspos)yDropTail) ; col++)
 		{
 		dq->CC = cTemp = c;					// set C[0][col]
 		(dq++)->DD = c - gapOE;				// set D[1][col]
@@ -3785,6 +3786,8 @@ static score ydrop_one_sided_align
 
 		snoopAlgorithm_7A;
 		NN = ((rightSeg != NULL) && (R > 0))? (R-1) : ((sgnpos) N);
+		if (NN >= (sgnpos) (RY + yDropTail))	// (stay within tbNeeded;  this
+			NN = (sgnpos) (RY + yDropTail) - 1;	// .. only matters if gapE is 0)
 
 		if (RY > npCol+1)					// we hit ydrop prior to RY
 			{

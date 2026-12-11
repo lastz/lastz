@@ -1515,6 +1515,7 @@ seq* copy_sequence
 	// copy other fields
 
 	newSeq->startLoc     = _seq->startLoc;
+	newSeq->needTrueLen  = _seq->needTrueLen;
 	newSeq->revCompFlags = _seq->revCompFlags;
 	newSeq->contig       = _seq->contig;
 	newSeq->lockedHeader = _seq->lockedHeader;
